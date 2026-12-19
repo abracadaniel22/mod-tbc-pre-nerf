@@ -1,0 +1,45 @@
+[worldserver]
+
+########################################
+# Pre-Nerf TBC Module Configuration
+########################################
+
+#
+#   PreNerfTBC.Enable
+#       Description: Restore the ~30% health and physical melee damage that Blizzard removed
+#                    from Burning Crusade raids and dungeons (Karazhan -> Sunwell Plateau) and
+#                    from the outdoor world bosses Doom Lord Kazzak and Doomwalker in patch 3.0.2.
+#                    Values are multiplied by ~1.43 (1 / 0.7) at runtime, in-memory only, so no
+#                    database changes are made and the feature can be toggled live with .reload conf.
+#       Default:     1 - Enabled
+#                    0 - Disabled
+#
+PreNerfTBC.Enable = 1
+
+#
+#   PreNerfTBC.HealthMultiplier
+#       Description: Multiplier applied to a creature's max health on spawn for affected TBC
+#                    creatures. 1 / 0.7 = ~1.428571 restores the pre-3.0.2 health pool.
+#                    Set to 1 to disable health restoration.
+#       Default:     1.428571
+#
+PreNerfTBC.HealthMultiplier = 1.428571
+
+#
+#   PreNerfTBC.DamageMultiplier
+#       Description: Multiplier applied to a creature's raw physical melee damage for affected
+#                    TBC creatures. Spell damage is intentionally left untouched, matching the
+#                    3.0.2 nerf which only reduced physical (not magical) damage.
+#       Default:     1.428571
+#
+PreNerfTBC.DamageMultiplier = 1.428571
+
+#
+#   PreNerfTBC.Debug
+#       Description: When enabled, prints a server log line whenever a creature's max health is
+#                    modified by this module, showing the creature entry, name, original health,
+#                    and new health. Useful for verifying which creatures are being boosted.
+#       Default:     0 - Disabled
+#                    1 - Enabled
+#
+PreNerfTBC.Debug = 0
