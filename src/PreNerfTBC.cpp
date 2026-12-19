@@ -2,6 +2,7 @@
 #include "Configuration/Config.h"
 #include "Log.h"
 #include "Map.h"
+#include "ObjectMgr.h"
 
 namespace
 {
@@ -79,6 +80,8 @@ float ReadMultiplier(char const* optionName)
     return multiplier > 0.0f ? multiplier : 1.0f;
 }
 
+// Config is cached here (refreshed on startup and on .reload conf) so that frequently called hooks,
+// such as the melee damage one, don't look it up every time.
 struct PreNerfTBCConfig
 {
     bool Enabled = false;
@@ -96,6 +99,15 @@ void LoadPreNerfTBCConfig()
     Config.DamageMultiplier = ReadMultiplier("PreNerfTBC.DamageMultiplier");
     Config.Debug = sConfigMgr->GetOption<bool>("PreNerfTBC.Debug", false);
 }
+
+// Remembers, per creature, the un-buffed max health values that other code may write back over ours.
+struct PreNerfTBCCreatureInfo : public DataMap::Base
+{
+    uint32 UnbuffedMaxHealth = 0; // SelectLevel() result before the multiplier (includes Rate.Creature.*.HP)
+    uint32 TemplateMaxHealth = 0; // raw CreatureBaseStats::GenerateHealth() value (what mod-autobalance resets to)
+};
+
+char const* const CreatureInfoKey = "PreNerfTBCCreatureInfo";
 }
 
 PreNerfTBCWorldScript::PreNerfTBCWorldScript()
@@ -113,8 +125,8 @@ PreNerfTBCCreatureScript::PreNerfTBCCreatureScript()
 {
 }
 
-// Covers initial spawn (UpdateEntry) and on every respawn,
-// right after the core has recomputed health from creature_template.
+// Called at the end of Creature::SelectLevel(), i.e. on initial spawn (UpdateEntry) and on every respawn,
+// right after the core has recomputed health from creature_template, so the multiplier never compounds.
 void PreNerfTBCCreatureScript::OnCreatureSelectLevel(CreatureTemplate const* /*cinfo*/, Creature* creature)
 {
     if (!IsPreNerfTBCCreature(creature))
@@ -124,6 +136,7 @@ void PreNerfTBCCreatureScript::OnCreatureSelectLevel(CreatureTemplate const* /*c
 
     if (!Config.Enabled)
     {
+        creature->CustomData.Erase(CreatureInfoKey);
         return;
     }
 
@@ -139,10 +152,56 @@ void PreNerfTBCCreatureScript::OnCreatureSelectLevel(CreatureTemplate const* /*c
     creature->SetHealth(newMaxHealth);
     creature->ResetPlayerDamageReq();
 
+    PreNerfTBCCreatureInfo* info = creature->CustomData.GetDefault<PreNerfTBCCreatureInfo>(CreatureInfoKey);
+    info->UnbuffedMaxHealth = originalMaxHealth;
+    info->TemplateMaxHealth = 0;
+    CreatureTemplate const* cinfo = creature->GetCreatureTemplate();
+    if (CreatureBaseStats const* stats = sObjectMgr->GetCreatureBaseStats(creature->GetLevel(), cinfo->unit_class))
+    {
+        info->TemplateMaxHealth = stats->GenerateHealth(cinfo);
+    }
+
     if (Config.Debug)
     {
         LOG_INFO("server.loading", "Pre-Nerf TBC Debug: creature {} ({}) {} max health {} -> {}",
             creature->GetEntry(), creature->GetName(), creature->GetGUID().ToString(), originalMaxHealth, newMaxHealth);
+    }
+}
+
+// Other code can overwrite UNIT_FIELD_MAXHEALTH directly, bypassing UNIT_MOD_HEALTH. Notably mod-autobalance,
+// even with AutoBalance.Enable.Global = 0, resets dungeon creatures to their un-buffed template health in its
+// own OnCreatureAddWorld (spawn) and OnAllCreatureUpdate (respawn, player level-up, ...) hooks. When the max
+// health was put back to exactly one of the un-buffed values, re-apply the buff keeping the health percentage.
+// Any other value (e.g. a boss script deliberately splitting health) is left alone.
+void PreNerfTBCCreatureScript::OnAllCreatureUpdate(Creature* creature, uint32 /*diff*/)
+{
+    if (!Config.Enabled || !creature->IsAlive())
+    {
+        return;
+    }
+
+    uint32 const currentMaxHealth = creature->GetMaxHealth();
+    uint32 const expectedMaxHealth = uint32(creature->GetTotalAuraModValue(UNIT_MOD_HEALTH));
+    if (currentMaxHealth >= expectedMaxHealth)
+    {
+        return;
+    }
+
+    PreNerfTBCCreatureInfo const* info = creature->CustomData.Get<PreNerfTBCCreatureInfo>(CreatureInfoKey);
+    if (!info || (currentMaxHealth != info->UnbuffedMaxHealth && currentMaxHealth != info->TemplateMaxHealth))
+    {
+        return;
+    }
+
+    float const healthPct = creature->GetHealthPct();
+    creature->UpdateMaxHealth();
+    creature->SetHealth(std::max<uint32>(1, uint32(creature->GetMaxHealth() * healthPct / 100.0f)));
+
+    if (Config.Debug)
+    {
+        LOG_INFO("server.loading", "Pre-Nerf TBC Debug: creature {} ({}) {} max health was reset to {} by other code, "
+            "restored to {}", creature->GetEntry(), creature->GetName(), creature->GetGUID().ToString(),
+            currentMaxHealth, creature->GetMaxHealth());
     }
 }
 

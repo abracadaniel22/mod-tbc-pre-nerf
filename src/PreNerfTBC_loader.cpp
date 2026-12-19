@@ -11,5 +11,6 @@ void Addmod_tbc_pre_nerfScripts()
 
     new PreNerfTBCWorldScript();    // caches the config on startup and on .reload conf
     new PreNerfTBCCreatureScript(); // OnCreatureSelectLevel (health restore on spawn + respawn)
+                                    // OnAllCreatureUpdate (re-applies it if mod-autobalance resets max health)
     new PreNerfTBCUnitScript();     // registers UNITHOOK_MODIFY_MELEE_DAMAGE (damage restore)
 }

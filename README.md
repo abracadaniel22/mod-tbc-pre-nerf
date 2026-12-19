@@ -45,3 +45,22 @@ PreNerfTBC.DamageMultiplier = 1.428571 # 1 / 0.7 restores pre-3.0.2 physical mel
 All values are read at runtime, so changing them and running `.reload conf` enables/disables or retunes the feature live with no database changes and no restart.
 
 The default multiplier (1.428571) assumes `creature_template` is in the default post-3.0.2 (nerfed) state.
+
+## mod-autobalance compatibility
+
+This branch adds compatibility with [mod-autobalance](https://github.com/azerothcore/mod-autobalance) when it is
+installed but disabled (`AutoBalance.Enable.Global = 0`).
+
+Even when disabled, mod-autobalance still runs its creature hooks in every dungeon and raid, and writes max health
+directly (bypassing the `UNIT_MOD_HEALTH` stat that this module buffs), reverting the restored health:
+
+- On spawn, its `OnCreatureAddWorld` hook puts max health back to the value it recorded before this module's buff.
+- After a creature dies and respawns, or when a player in the instance levels up, its `OnAllCreatureUpdate` hook
+  resets the creature to its raw `creature_template` health.
+
+To counter this, the module remembers each buffed creature's un-buffed max health and adds an
+`OnAllCreatureUpdate` hook: when a buffed creature's max health is found set back to exactly one of those un-buffed
+values, the buff is re-applied, keeping the current health percentage. Other changes to max health (for example, a
+boss script splitting health between encounter members) are left alone.
+
+With mod-autobalance enabled, its own scaling replaces this module's health buff.

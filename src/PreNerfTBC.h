@@ -17,6 +17,7 @@ class PreNerfTBCCreatureScript : public AllCreatureScript
 public:
     PreNerfTBCCreatureScript();
     void OnCreatureSelectLevel(CreatureTemplate const* /*cinfo*/, Creature* creature) override;
+    void OnAllCreatureUpdate(Creature* creature, uint32 diff) override;
 };
 
 class PreNerfTBCUnitScript : public UnitScript
